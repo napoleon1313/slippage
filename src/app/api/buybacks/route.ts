@@ -3,7 +3,7 @@
 // Primary feed for all four tokens: DefiLlama dailyHoldersRevenue. Each adapter
 // measures fees routed to token buybacks (Hyperliquid: 99% of fees → Assistance
 // Fund; Lighter: treasury LIT buys; Aster: TWAP buys by the public buyback
-// wallet; edgeX: buyback allocation). This gives one consistent USD series.
+// wallet; edgeX: EDGE received by its buyback contract). One USD series for all.
 //
 // Hyperliquid overlay: the Assistance Fund's own fills from the Hyperliquid API
 // (public, no key). Adds exact token counts and fill counts per day. Two limits:
@@ -217,7 +217,7 @@ async function buildToken(cfgId: string, days: number, now: number): Promise<Tok
   const sourceByToken: Record<string, string> = {
     lighter: "DefiLlama lighter holders revenue — treasury LIT buybacks measured by the adapter",
     aster: "DefiLlama aster holders revenue — ASTERUSDT buy fills by the public buyback wallet 0xa0ed…1b60 on Aster Chain (burns before Feb 2 2026)",
-    edgex: "DefiLlama edgex holders revenue — EDGE buyback allocation (v1 + v2)",
+    edgex: "DefiLlama edgex holders revenue — EDGE received by the buyback contract 0x221e…0048 on Ethereum",
   };
   return finish(
     cfg.id,

@@ -226,13 +226,10 @@ export default function TokenomicsPage() {
       tokensRemoved = l.onChainTokensHeld;
       tokensRemovedNote = "Assistance Fund spot balance, on-chain";
     } else if (bb && bb.daily.some((d) => d.tokens > 0)) {
-      const since = cfg.id === "lighter" ? "2026-09-30" : cfg.id === "aster" ? "2026-08-10" : "1970-01-01";
+      const since = reported.buysThrough ?? "1970-01-01";
       const inc = bb.daily.filter((d) => d.date > since).reduce((s, d) => s + d.tokens, 0);
-      const base = cfg.id === "edgex" ? 0 : (reported.tokensRemoved ?? 0);
-      tokensRemoved = base + inc;
-      tokensRemovedNote = cfg.id === "edgex"
-        ? "Tracked buybacks ÷ daily price since Apr 2026"
-        : `${reported.tokensRemovedLabel.split(".")[0]} + tracked buys since`;
+      tokensRemoved = (reported.tokensRemoved ?? 0) + inc;
+      tokensRemovedNote = inc > 0 ? `${reported.tokensRemovedLabel.split(".")[0]} + ${fmtTokens(inc)} bought since` : reported.tokensRemovedLabel;
     } else if (reported.tokensRemoved) {
       tokensRemoved = reported.tokensRemoved;
       tokensRemovedNote = reported.tokensRemovedLabel;
@@ -548,7 +545,7 @@ export default function TokenomicsPage() {
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
             <thead>
               <tr style={{ color: "var(--text-secondary)", fontSize: "11px", textTransform: "uppercase" }}>
-                {["Protocol", valuationBasis === "mcap" ? "Mkt Cap" : "FDV", "Ann. Fees", "Ann. Buybacks", "Eff. Rate", "P/S", "P/E", "Yield", "vs CME 26x", "vs HOOD 35x", "vs COIN 40x"].map((h) => (
+                {["Protocol", valuationBasis === "mcap" ? "Mkt Cap" : "FDV", "Ann. Fees", "Ann. Buybacks", "Eff. Rate", "P/S", "P/E", "Yield", ...TRADFI_COMPS.map((c) => `vs ${c.ticker} ${c.pe}x`)].map((h) => (
                   <th key={h} style={{ padding: "8px 10px", textAlign: "left", borderBottom: "1px solid var(--border)", fontWeight: 500, whiteSpace: "nowrap" }}>{h}</th>
                 ))}
               </tr>
@@ -570,11 +567,11 @@ export default function TokenomicsPage() {
                     <td style={{ padding: "10px" }}>{loading ? <Skeleton /> : fmt$(annBB)}</td>
                     <td style={{ padding: "10px", color: cfg.color, fontWeight: 600 }}>{loading ? <Skeleton w="40px" /> : effRate !== null ? `${Math.round(effRate * 100)}%` : "—"}</td>
                     <td style={{ padding: "10px" }}>{loading ? <Skeleton w="40px" /> : fmtPE(ps)}</td>
-                    <td style={{ padding: "10px", fontWeight: 700, fontSize: "15px", color: peF !== null ? (peF < 26 ? "#4ade80" : peF < 40 ? "#facc15" : "#f87171") : "var(--text-secondary)" }}>{loading ? <Skeleton /> : fmtPE(pe)}</td>
+                    <td style={{ padding: "10px", fontWeight: 700, fontSize: "15px", color: peF !== null ? (peF < 26 ? "#4ade80" : peF < 35 ? "#facc15" : "#f87171") : "var(--text-secondary)" }}>{loading ? <Skeleton /> : fmtPE(pe)}</td>
                     <td style={{ padding: "10px" }}>{loading ? <Skeleton w="40px" /> : bbYield !== null ? `${(bbYield * 100).toFixed(1)}%` : "—"}</td>
-                    {[26, 35, 40].map((comp) => {
+                    {TRADFI_COMPS.map(({ ticker, pe: comp }) => {
                       const diff = peF !== null ? ((peF - comp) / comp) * 100 : null;
-                      return <td key={comp} style={{ padding: "10px", fontSize: "12px", color: diff !== null ? (diff < 0 ? "#4ade80" : "#f87171") : "var(--text-secondary)" }}>{loading ? <Skeleton w="50px" /> : diff !== null ? fmtPct(diff, 0, true) : "—"}</td>;
+                      return <td key={ticker} style={{ padding: "10px", fontSize: "12px", color: diff !== null ? (diff < 0 ? "#4ade80" : "#f87171") : "var(--text-secondary)" }}>{loading ? <Skeleton w="50px" /> : diff !== null ? fmtPct(diff, 0, true) : "—"}</td>;
                     })}
                   </tr>
                 );
@@ -584,7 +581,7 @@ export default function TokenomicsPage() {
                   <td style={{ padding: "10px", color: "var(--text-secondary)", fontStyle: "italic" }}>{c.label} ({c.ticker})</td>
                   <td colSpan={5} style={{ padding: "10px", fontSize: "11px", color: "var(--text-secondary)" }}>TradFi reference, trailing GAAP P/E</td>
                   <td style={{ padding: "10px", fontWeight: 600, color: "var(--text-secondary)" }}>{c.pe}x</td>
-                  <td colSpan={4} />
+                  <td colSpan={TRADFI_COMPS.length + 1} />
                 </tr>
               ))}
             </tbody>
@@ -761,7 +758,7 @@ export default function TokenomicsPage() {
       <div style={section}>
         <SectionHeader
           title="Tokens Removed as % of Supply"
-          subtitle="HYPE is the fund's live balance. LIT is the two official burns plus tracked buys since Sep 30. ASTER is the Aug 10 official burn total plus tracked buys since (burns match buys 1:1). EDGE is tracked buybacks divided by daily price."
+          subtitle="HYPE is the fund's live balance. LIT is the two official burns plus tracked buys since Sep 30, which are not burned yet. ASTER is the burn address balance on Dec 23 plus tracked buys since Dec 14 (burns match buys 1:1). EDGE is the burn address balance on Dec 23, with no burn since Nov 12."
           right={<PillGroup options={[{ label: "Circulating", value: "circ" }, { label: "Total Supply", value: "total" }]} value={supplyBasis} onChange={setSupplyBasis} />}
         />
         <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "24px", alignItems: "start" }}>
@@ -833,7 +830,10 @@ export default function TokenomicsPage() {
       <div style={{ ...card, marginBottom: "32px", fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.7 }}>
         <h3 style={{ fontWeight: 700, color: "var(--text-primary)", marginBottom: "10px", fontSize: "14px" }}>Methodology and Data Sources</h3>
         <p style={{ marginBottom: "6px" }}>
-          <strong>Buybacks.</strong> DefiLlama <em>holders revenue</em> per protocol. Hyperliquid: 99% of perps fees (ex builder codes) to the Assistance Fund. Lighter: LIT bought by the treasury. Aster: ASTERUSDT buy fills by the public buyback wallet on Aster Chain, burns before Feb 2 2026. edgeX: EDGE buyback allocation across v1 and v2. Parent slugs are used so spot and secondary deployments count.
+          <strong>Buybacks.</strong> DefiLlama <em>holders revenue</em> per protocol. Hyperliquid: the fees that go to the Assistance Fund, plus USDC yield since Aug 27 2026, plus HYPE priority fees. Priority fees are burned, not used for buying. Lighter: LIT bought by the treasury. Aster: ASTERUSDT buy fills by the public buyback wallet on Aster Chain, burns before Feb 2 2026. That wallet shows about 60% of the buys Aster reports, so its P/E reads high. edgeX: EDGE received by its buyback contract on Ethereum, which has had none since Nov 12 2026. Parent slugs are used so spot and secondary deployments count.
+        </p>
+        <p style={{ marginBottom: "6px" }}>
+          <strong>Fees.</strong> DefiLlama <em>fees</em> per protocol, added up without the two protocols' liquidity pools, Hyperliquid HLP and Lighter LLP. DefiLlama flags both listings as double-counted, because the perps and spot listings already include those fees.
         </p>
         <p style={{ marginBottom: "6px" }}>
           <strong>Hyperliquid on-chain.</strong> The fund's HYPE spot balance and cost basis come from <code style={{ fontSize: "10px", background: "#1f2937", padding: "1px 4px", borderRadius: "3px" }}>spotClearinghouseState</code>. Daily fill counts and token amounts come from <code style={{ fontSize: "10px", background: "#1f2937", padding: "1px 4px", borderRadius: "3px" }}>userFillsByTime</code>, paged in 3-day windows and split when a window hits the 2,000-fill cap.
@@ -845,7 +845,7 @@ export default function TokenomicsPage() {
           <strong>Refresh.</strong> Market data every 5 minutes, buyback series hourly, both on the server and in this tab while it stays open. Analyst notes are hand-written and dated. The timeline and reported totals are static and cite their sources.
         </p>
         <p style={{ marginBottom: "6px" }}>
-          <strong>Known gaps.</strong> Aster's parent slug has no DefiLlama revenue series, so holders revenue stands in. Aster "buybacks" since Jun 17 2026 go to stakers, and the matching reserve burn is not counted as revenue. Lighter and edgeX do not publish a fee share. Token counts for LIT, ASTER and EDGE are derived from daily prices, not from transfers.
+          <strong>Known gaps.</strong> Aster's parent slug has no DefiLlama revenue series, so holders revenue stands in. Aster "buybacks" since Jun 17 2026 go to stakers, and the matching reserve burn is not counted as revenue. Lighter and edgeX do not publish a fee share. EDGE market cap uses CoinGecko's 350M circulating. That equals edgeX's airdrop and liquidity allocations, so it appears to include the 51.4M burned and the 140.8M locked until Mar 31 2027. Token counts for LIT, ASTER and EDGE are derived from daily prices, not from transfers.
         </p>
         {live && errorCount > 0 && (
           <p style={{ color: "#f59e0b" }}>

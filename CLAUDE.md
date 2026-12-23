@@ -79,6 +79,9 @@ Rewritten Sep 2026 so every dollar figure is live. Files:
 
 Data gotchas learned the hard way:
 - DefiLlama child slugs go stale: `edgex-perps` is v1 only (v2 launched Jun 2026). Use parent slugs (`hyperliquid`, `lighter`, `aster`, `edgex`). `aster` has no `dailyRevenue`; fall back to holders revenue.
+- DefiLlama's parent fee total includes child listings it flags as double-counted (`Lighter LLP`, `Hyperliquid HLP`). The flag shows only on the child's own summary (`/summary/fees/lighter-llp` has `doublecounted: true`). List them in `defiLlamaDoubleCounted`; the route rebuilds the total without them and raises a warning if one goes missing.
+- `REPORTED_TOTALS[].buysThrough` is the last day of buys already inside `tokensRemoved`; the page adds tracked buys after it. When you refresh a total, move that date too, or buys count twice.
+- edgeX has two addresses that are easy to mix up: `0xb007…a241` is the EDGE token, `0x221e…0048` is the buyback contract. `0xb400…9d9f` made the liquidity partners' lock contracts and holds nothing itself.
 - BscScan's keyless V1 API is dead and Etherscan V2 needs a paid plan for BSC. Aster's buyback wallet also moved to Aster Chain (0xa0ed…1b60) on Jun 17 2026. Don't reintroduce a BscScan path.
 - CoinGecko free tier rate-limits hard (429) under probing. Batch calls and keep last-good caches.
 

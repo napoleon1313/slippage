@@ -2,8 +2,9 @@
 //
 // Sources
 //   CoinGecko  : price, supply, market cap, FDV, 24h/7d/30d change, ATH, volume
-//   DefiLlama  : fees (7d/30d + 90 daily points), revenue, holders revenue
-//                (= fees routed to buybacks) with all-time total
+//   DefiLlama  : fees (7d/30d + 90 daily points, less the listings it flags as
+//                double-counted), revenue, holders revenue (= fees routed to
+//                buybacks) with all-time total
 //   Hyperliquid: Assistance Fund spot balance → tokens held + USD cost basis
 //
 // Cache: 5 minutes (ISR). Every upstream failure degrades to null + an error
@@ -23,9 +24,13 @@ const HL_ASSISTANCE_FUND = "0xfefefefefefefefefefefefefefefefefefefefe";
 
 type LlamaSummary = {
   totalDataChart?: [number, number][];
+  /** The same days split by chain, then by child listing. */
+  totalDataChartBreakdown?: [number, Record<string, Record<string, number>>][];
   totalAllTime?: number;
   total7d?: number;
   total30d?: number;
+  /** Set here when the parent listing failed and one child listing stands in. */
+  fallback?: boolean;
 };
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -123,6 +128,32 @@ function sumLast(chart: [number, number][] | undefined, n: number): number | nul
   return chart.slice(-n).reduce((s, [, v]) => s + (v || 0), 0);
 }
 
+/**
+ * DefiLlama's parent total adds up every child listing, including the ones it
+ * flags `doublecounted` because another child already holds the same fees.
+ * Rebuild the total from the breakdown without them. That stays right if
+ * DefiLlama later drops them from the parent; subtracting would not. `missing`
+ * names any listing not found, so a rename shows up as a warning.
+ */
+function withoutDoubleCounted(summary: LlamaSummary | null, listings: string[] = []): { chart: [number, number][]; missing: string[] } {
+  const chart = summary?.totalDataChart ?? [];
+  const breakdown = summary?.totalDataChartBreakdown ?? [];
+  if (chart.length === 0 || listings.length === 0) return { chart, missing: [] };
+  if (breakdown.length === 0) return { chart, missing: listings };
+  const found = new Set<string>();
+  const rebuilt = breakdown.map(([ts, chains]): [number, number] => {
+    let usd = 0;
+    for (const byListing of Object.values(chains)) {
+      for (const [name, v] of Object.entries(byListing)) {
+        if (listings.includes(name)) found.add(name);
+        else usd += v || 0;
+      }
+    }
+    return [ts, usd];
+  });
+  return { chart: rebuilt, missing: listings.filter((name) => !found.has(name)) };
+}
+
 async function llama(slug: string, dataType: string, fallbackSlug?: string): Promise<LlamaSummary | null> {
   const url = (s: string) => `https://api.llama.fi/summary/fees/${s}?dataType=${dataType}`;
   try {
@@ -130,7 +161,7 @@ async function llama(slug: string, dataType: string, fallbackSlug?: string): Pro
   } catch {
     if (!fallbackSlug) return null;
     try {
-      return await getJson<LlamaSummary>(url(fallbackSlug));
+      return { ...(await getJson<LlamaSummary>(url(fallbackSlug))), fallback: true };
     } catch {
       return null;
     }
@@ -144,11 +175,14 @@ async function fetchDefiLlama(cfg: TokenConfig) {
     llama(cfg.defiLlamaSlug, "dailyRevenue", cfg.defiLlamaFallbackSlug),
     llama(cfg.defiLlamaSlug, "dailyHoldersRevenue", cfg.defiLlamaFallbackSlug),
   ]);
-  if (!fees) errors.push(`DefiLlama fees (${cfg.defiLlamaSlug}) unavailable`);
-  if (!revenue) errors.push(`DefiLlama revenue (${cfg.defiLlamaSlug}) unavailable`);
-  if (!holders) errors.push(`DefiLlama holders revenue (${cfg.defiLlamaSlug}) unavailable`);
+  for (const [what, got] of [["fees", fees], ["revenue", revenue], ["holders revenue", holders]] as const) {
+    if (!got) errors.push(`DefiLlama ${what} (${cfg.defiLlamaSlug}) unavailable`);
+    else if (got.fallback) errors.push(`DefiLlama ${what} (${cfg.defiLlamaSlug}) unavailable; showing ${cfg.defiLlamaFallbackSlug} only, which may be low`);
+  }
 
-  const feesChart = fees?.totalDataChart ?? [];
+  // A child listing on its own holds nothing twice.
+  const { chart: feesChart, missing } = withoutDoubleCounted(fees, fees?.fallback ? [] : cfg.defiLlamaDoubleCounted);
+  if (missing.length > 0) errors.push(`DefiLlama fees (${cfg.defiLlamaSlug}): "${missing.join('", "')}" not found in the breakdown, so fees may be double-counted`);
   const holdersChart = holders?.totalDataChart ?? [];
   const firstTracked = holdersChart.find(([, v]) => v > 0);
 
